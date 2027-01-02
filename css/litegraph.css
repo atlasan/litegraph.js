@@ -1445,6 +1445,16 @@
     font-variant-numeric: tabular-nums;
 }
 .litegraph.dialog.lg-panel .lg-trace-call { padding-left: calc(12px + var(--lg-depth, 0) * 10px); font-variant-numeric: tabular-nums; }
+.litegraph.dialog.lg-panel .lg-row.lg-debug-row { display: flex; flex-wrap: wrap; align-items: center; gap: 6px; padding: 3px 12px; }
+.litegraph.dialog.lg-panel .lg-row.lg-debug-row[hidden] { display: none; }
+.litegraph.dialog.lg-panel .lg-debug-row .lg-btn { padding: 0 7px; font-size: 11px; }
+.litegraph.dialog.lg-panel .lg-debug-row .lg-link-btn:disabled { opacity: 0.55; cursor: default; }
+.litegraph.dialog.lg-panel .lg-debug-row input[type="checkbox"] { margin: 0; }
+.litegraph.dialog.lg-panel .lg-debug-value { flex: 1 1 40%; max-height: 4.5em; overflow: auto; font: var(--lg-panel-mono); }
+.litegraph.dialog.lg-panel .lg-tool-line .lg-link-btn { flex: 0 1 auto; }
+.litegraph.dialog.lg-panel .lg-debug-head { padding-top: 8px; }
+.litegraph.dialog.lg-panel .lg-debug-state { font-weight: bold; }
+.litegraph.dialog.lg-panel .lg-debug-current { background: var(--lg-panel-hover); }
 .litegraph.dialog.lg-panel .lg-button-row { grid-template-columns: 1fr; }
 .litegraph.dialog.lg-panel .lg-widget-btn { width: 100%; }
 .litegraph.dialog.lg-panel .lg-json-box { padding: 4px 12px 8px; }

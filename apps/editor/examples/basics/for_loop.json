@@ -140,8 +140,9 @@
     "value": 1,
     "precision": 12,
     "step": 1,
-    "min": 0,
-    "max": 9007199254740991
+    "min": -9007199254740991,
+    "max": 9007199254740991,
+    "unsigned": false
    },
    "color": "#232",
    "bgcolor": "#353"
@@ -1072,13 +1073,14 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  }
+  },
+  "always_values": "at-once"
  },
  "extra": {
   "workflowName": "FOR loop: times table"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.3",
+ "litegraph_version": "0.18.3-rc.7",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 20,

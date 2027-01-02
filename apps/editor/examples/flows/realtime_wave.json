@@ -318,7 +318,7 @@
    ],
    "size": [
     167,
-    70
+    102
    ],
    "flags": {},
    "order": 9,
@@ -337,7 +337,18 @@
     {
      "name": "f",
      "type": "number",
-     "link": 7
+     "link": 7,
+     "property": "f",
+     "widget": {
+      "name": "f",
+      "fallback": true,
+      "value": 0.5
+     }
+    },
+    {
+     "name": "f",
+     "type": "number",
+     "link": null
     }
    ],
    "outputs": [
@@ -736,13 +747,14 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  }
+  },
+  "always_values": "at-once"
  },
  "extra": {
   "workflowName": "Signal lab"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.3",
+ "litegraph_version": "0.18.3-rc.7",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 14,

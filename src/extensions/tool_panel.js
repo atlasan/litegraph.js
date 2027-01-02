@@ -7,6 +7,23 @@ import { PanelHost } from "../panels.js";
  * for what the canvas shows then.
  */
 
+/** panel id -> what other extensions add to it */
+const toolPanelParts = new Map();
+
+/**
+ * Adds to a tool panel of another extension.
+ * @param {string} id the panel
+ * @param {{first?: (panel: object, canvas: object) => void, last?: (panel: object, canvas: object) => void,
+ *   version?: (canvas: object) => *}} part `first` and `last` draw above and below the panel's own
+ *   content; `version` is watched like the panel's own
+ * @returns {() => void} removes it
+ */
+export function addToolPanelPart(id, part) {
+    if (!toolPanelParts.has(id)) toolPanelParts.set(id, new Set());
+    toolPanelParts.get(id).add(part);
+    return () => toolPanelParts.get(id).delete(part);
+}
+
 /**
  * Opens a tool panel, or closes it when it is the open one and `toggle` is set.
  * @param {object} canvas
@@ -36,6 +53,8 @@ export function openToolPanel(canvas, def) {
     if (def.toolbar) panel.addToolbar(def.toolbar);
     const doc = panel.ownerDocument;
     const editing = () => panel.contains(doc.activeElement) && /^(INPUT|TEXTAREA|SELECT)$/.test(doc.activeElement.tagName) && doc.activeElement !== panel.search_input;
+    const parts = () => [...(toolPanelParts.get(def.id) ?? [])];
+    const version = () => [def.version?.(), ...parts().map((part) => part.version?.(canvas))].join(" ");
     let drawn;
     panel.refresh = () => {
         const scroll = panel.content.scrollTop;
@@ -44,10 +63,12 @@ export function openToolPanel(canvas, def) {
         // what comes before the first section goes here, above it
         panel._target = toolElement(panel, "div", "lg-tool-head");
         panel.content.insertBefore(panel._target, panel.empty_element);
+        for (const part of parts()) part.first?.(panel, canvas);
         def.render(panel);
+        for (const part of parts()) part.last?.(panel, canvas);
         panel.applyFilter();
         panel.content.scrollTop = scroll;
-        drawn = def.version?.();
+        drawn = version();
     };
     let queued = false;
     /** refresh() once after this turn, and only when nobody is typing in the panel */
@@ -66,7 +87,7 @@ export function openToolPanel(canvas, def) {
         let pressed = false;
         const press = (event) => { pressed = event.type === "pointerdown"; };
         for (const type of ["pointerdown", "pointerup", "pointercancel"]) doc.addEventListener(type, press, true);
-        const timer = setInterval(() => { if (!pressed && def.version() !== drawn && !editing()) panel.refresh(); }, def.every);
+        const timer = setInterval(() => { if (!pressed && version() !== drawn && !editing()) panel.refresh(); }, def.every);
         panel.addDisposer(() => {
             clearInterval(timer);
             for (const type of ["pointerdown", "pointerup", "pointercancel"]) doc.removeEventListener(type, press, true);
@@ -130,9 +151,10 @@ export function addToolRow(panel, className, search, ...children) {
  * selects it and brings it into view.
  * @param {object} canvas
  * @param {object|string} target a node, or its path (LGraphNode.getPath)
+ * @param {{still?: boolean}} [options] `still`: leave the view as it is when the node is in sight
  * @returns {boolean} false when the document no longer has it
  */
-export function goToNode(canvas, target) {
+export function goToNode(canvas, target, { still = false } = {}) {
     const root = canvas?.graph?.rootGraph;
     if (!root) return false;
     const path = typeof target === "string" ? target : target?.getPath?.();
@@ -150,8 +172,26 @@ export function goToNode(canvas, target) {
     else canvas.closeSubgraphTo(same - 1);
     for (const graph of graphs.slice(Math.max(1, same))) canvas.openSubgraph(graph);
     canvas.selectNodes([node]);
-    canvas.revealNodes([node]);
+    const area = freeCanvasArea(canvas);
+    if (!still || !isInArea(canvas, node, area)) canvas.revealNodes([node], { area });
     return true;
+}
+
+/** the part of the canvas the open tool panel leaves free, [x, y, width, height]; null for all of it */
+function freeCanvasArea(canvas) {
+    const panel = canvas.tool_panel?.getBoundingClientRect?.(), view = canvas.canvas?.getBoundingClientRect?.();
+    if (!panel?.width || !view?.width || canvas.viewport) return null;
+    const before = panel.left - view.left, after = view.right - panel.right;
+    // too narrow beside the panel: the whole canvas, as without one
+    if (Math.max(before, after) < 200 || panel.bottom <= view.top || panel.top >= view.bottom) return null;
+    return before > after ? [0, 0, before, view.height] : [view.width - after, 0, after, view.height];
+}
+
+function isInArea(canvas, node, area) {
+    const [x, y, width, height] = area ?? [0, 0, canvas.cssWidth, canvas.cssHeight], { scale, offset } = canvas.ds;
+    const [left, top, w, h] = node.getBounding();
+    const from = [(left + offset[0]) * scale, (top + offset[1]) * scale];
+    return scale >= 0.5 && from[0] >= x && from[1] >= y && from[0] + w * scale <= x + width && from[1] + h * scale <= y + height;
 }
 
 /** The root graph of what a command or canvas shows. */

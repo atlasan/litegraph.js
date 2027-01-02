@@ -4931,8 +4931,8 @@ export class LGraphCanvas {
     }
 
     /** Fit a set of nodes and groups in the current viewport without enlarging small items. */
-    frameItems(items) {
-        const [vx, vy, width, height] = this.viewport ?? [0, 0, this.cssWidth, this.cssHeight];
+    frameItems(items, area = null) {
+        const [vx, vy, width, height] = area ?? this.viewport ?? [0, 0, this.cssWidth, this.cssHeight];
         if (!items.length || width <= 96 || height <= 96) return;
         let left = Infinity, top = Infinity, right = -Infinity, bottom = -Infinity;
         const bounds = new Float32Array(4);
@@ -4989,13 +4989,15 @@ export class LGraphCanvas {
     /**
      * Brings nodes into view: frames them (as Jump does) when they are in the graph shown now.
      * @param {Array<LGraphNode|number|string>} nodes nodes or ids
+     * @param {{area?: number[]}} [options] `area`: the part of the canvas to use, [x, y, width, height] in
+     *   CSS pixels, when something covers the rest (default: all of it)
      * @returns {boolean} whether any node was in the shown graph
      */
-    revealNodes(nodes) {
+    revealNodes(nodes, { area = null } = {}) {
         const shown = (nodes ?? []).map((entry) => typeof entry === "object" ? entry : this.graph?.getNodeById(entry))
             .filter((node) => node && node.graph === this.graph);
         if (!shown.length) return false;
-        this.frameItems(shown);
+        this.frameItems(shown, area);
         return true;
     }
 

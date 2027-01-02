@@ -8,9 +8,9 @@
 | Inspiration | UE Blueprint Debugger (step, watches, execution trace); Node-RED `node-red-debugger` (pause by holding queued messages); Blender socket inspection; TouchDesigner and Houdini cook counts and times; Unity VS live and predictive highlights; ComfyUI progress messages |
 | License of the inspiration | UE, Unity, TouchDesigner, Houdini: proprietary; Blender, ComfyUI: GPL. Design reference only. Node-RED debugger: Apache-2.0 (adaptable with NOTICE; only its design is needed) |
 | Effort | L (four phases; phase 1 is M) |
-| Maturity | investigated (the [research record](../../memories/research/2026-11-23-flow-debugger.md) compares four options and recommends a hybrid) |
+| Maturity | part done: breakpoints, pause and step with a stop after the chain ([record](../../executions/2027-01-02-flow-debugger.md)); the exact stop at a node is not planned (the [research record](../../memories/research/2026-11-23-flow-debugger.md) compares four options and recommends a hybrid) |
 | Depends on | Wave 6 engine (`src/execution.js`); Wave 7 dispatch tap (`LiteGraph.setDispatchTap`) and event pipe (decision 0003); the node pin and exec-slot tracks of the [2026-11-23 plan](../../plans/2026-11-23-node-pin-modes-exec-slots.md); FLW-01 scopes (trace grouping); CFY-31 (runner relay) |
-| Last reviewed | 2026-11-23 |
+| Last reviewed | 2027-01-02 |
 
 ## Why
 
@@ -68,3 +68,4 @@ A branch with phase 1 plus a resumable `runStep` cursor and `pause` / `step` / `
 - 2026-11-23: pull substeps added (the user's proposal): each ancestor a step, with its final node and link chain.
 - 2026-12-30: part of phase 1 built: `ExecutionTrace` (order, times, errors, refusals, scopes) and the Trace panel ([record](../../executions/2026-12-30-tool-panels-and-trace.md)). Open in phase 1: value previews and a timeline to scrub. Phases 2 to 4 (breakpoints, stepping) stay deferred by the user.
 - 2027-01-02: [plan](../../plans/2027-01-02-flow-debugger.md) proposed: first a stop after the event chain with the values kept, which leaves the engine's order alone; the exact stop at a node only if that is not enough.
+- 2027-01-02: built as planned ([record](../../executions/2027-01-02-flow-debugger.md)). Left out by the user's choice: the exact stop at a node (phases 2 and 3). Open: breakpoints in the runner (phase 4).

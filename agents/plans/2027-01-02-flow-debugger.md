@@ -1,6 +1,6 @@
 # Flow debugger: breakpoints, pause and step
 
-> **Date** 2027-01-02 · **Kind** plan · **Status** proposed; three choices wait for the user · **Base** `LG/dev` @ `15284bd5`
+> **Date** 2027-01-02 · **Kind** plan · **Status** built, with the recommended choice in all three ([record](../executions/2027-01-02-flow-debugger.md)) · **Base** `LG/dev` @ `15284bd5`
 
 Stop a graph at a node, look at the values it had there, and go on step by step: in the editor, in subgraphs and in a host that runs a copy (nunuStudio's Play). Results and order stay exactly as without the debugger, and it costs nothing while it is off.
 
@@ -116,3 +116,4 @@ Steps 1 to 3 are useful without 4. Afterwards, decide about B from real use.
 ## History
 
 - 2027-01-02: proposed. The user asked for a plan before any code.
+- 2027-01-02: accepted with A, hold and this computer; the exact stop (B) is left out. Built. Different from the plan: `RecordValues` is `all` by default, because walking through what ran needs the values of every call, and `Pause`, `Calls`, `WatchValues`, `OpenPanel`, `ShowValues` and `Color` were added. The editor part is an extension of its own that adds to the Trace panel, so each can be switched off alone.

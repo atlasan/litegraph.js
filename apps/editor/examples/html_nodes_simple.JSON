@@ -223,7 +223,7 @@
    ],
    "flags": {},
    "order": 8,
-   "mode": 0,
+   "mode": 5,
    "inputs": [
     {
      "name": "selector",
@@ -364,7 +364,7 @@
    ],
    "flags": {},
    "order": 9,
-   "mode": 0,
+   "mode": 5,
    "inputs": [
     {
      "name": "selector",
@@ -585,7 +585,7 @@
    ],
    "flags": {},
    "order": 10,
-   "mode": 0,
+   "mode": 5,
    "inputs": [
     {
      "name": "selector",
@@ -903,13 +903,14 @@
   "litegraph_compatibility": {
    "version": 1,
    "profile": "current"
-  }
+  },
+  "always_values": "at-once"
  },
  "extra": {
   "workflowName": "Page builder: HTML nodes"
  },
  "version": 0.4,
- "litegraph_version": "0.18.3-rc.3",
+ "litegraph_version": "0.18.3-rc.7",
  "litegraph_modes": 2,
  "state": {
   "lastNodeId": 18,

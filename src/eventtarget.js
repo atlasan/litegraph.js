@@ -27,11 +27,29 @@ export class ListenerList {
     static tapping = false;
     static now = typeof performance === "object" && typeof performance?.now === "function" ? () => performance.now() : () => Date.now();
 
-    /** Reports one dispatch to the tap. A failing tap is logged and never reaches the dispatcher. */
-    static report(tap, owner, name, phase, start, error) {
+    /**
+     * Calls `tap.before(owner, name, args)`, when a tap has one, just before a hook dispatch. What it
+     * returns comes back as `begun` in the record of that dispatch.
+     */
+    static begin(tap, owner, name, args) {
         ListenerList.tapping = true;
         try {
-            tap({ owner, name, phase, ms: ListenerList.now() - start, error: error ?? null });
+            return tap.before(owner, name, args);
+        } catch (tapError) {
+            console.error?.("[LG] dispatch tap failed", tapError);
+            return undefined;
+        } finally {
+            ListenerList.tapping = false;
+        }
+    }
+
+    /** Reports one dispatch to the tap. A failing tap is logged and never reaches the dispatcher. */
+    static report(tap, owner, name, phase, start, error, begun) {
+        ListenerList.tapping = true;
+        try {
+            const record = { owner, name, phase, ms: ListenerList.now() - start, error: error ?? null };
+            if (begun !== undefined) record.begun = begun;
+            tap(record);
         } catch (tapError) {
             console.error?.("[LG] dispatch tap failed", tapError);
         } finally {

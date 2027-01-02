@@ -1,6 +1,15 @@
 
 This fork takes the 2011-2014 code for LiteGraph and renews it.
 
+# Unreleased
+
+* **Breakpoints.** Press F9 on a node: when it runs, the graph pauses and the Trace panel shows what it was given and gave. Step, continue, walk through what ran, stop only on a condition, watch a slot. [Guide](docs/guide.md#breakpoints-pause-and-step) · [Record](agents/executions/2027-01-02-flow-debugger.md)
+  * It stops after the event or step the node ran in, so order and results do not change. Events that come meanwhile wait. Breakpoints stay on this computer. Each of these is a setting under `LiteGraph.Debug`.
+  * In code, without a canvas: `ExecutionDebugger`. It costs nothing until there is a breakpoint or a watch.
+  * For hosts: breakpoints stop the copy a host runs; `graph.debugStep`, `LiteGraph.runHostFrame` and the canvas event `debug-paused`.
+  * `ExecutionTrace` can record values: `values` and `order`. Its titles are those the canvas shows, such as “A + B”.
+* Showing a node from the Trace or Problems panel puts it beside the panel and not behind it. `canvas.revealNodes(nodes, {area})`.
+
 # 0.18.3-rc.7
 
 RC7 is [rc.6](#0183-rc6), which was prepared but never released, and everything on `LG/dev` since: values that an event changes show at once, new nodes start in the mode that suits them, widgets are easier to wire and edit, a trace records a graph that the host runs as a copy, and large graphs step and compile faster.

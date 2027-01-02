@@ -946,6 +946,7 @@ export class LGraph {
     runPhase(name, { dt, time } = {}) {
         if (!LiteGraph.phases.has(name)) throw new Error(`graph.runPhase: unknown phase "${name}"; register it with LiteGraph.registerPhase`);
         if (this.status !== LGraph.STATUS_RUNNING || this.getExecutionBlockReason()) return 0;
+        if (LiteGraph._debug_gate && LiteGraph._debug_gate.stands(this.rootGraph)) return 0;
         if (dt != null || time != null) {
             const timing = { dt: dt ?? this.elapsed_time, time: time ?? this.globaltime, fixed_dt: this.fixedtime_lapse };
             this._applyStepTiming(timing, 0);
@@ -978,6 +979,7 @@ export class LGraph {
             }, { descend: "instances", skip_modes: [LiteGraph.NEVER, LiteGraph.BYPASS] });
         } finally {
             LiteGraph._dispatch_depth--;
+            if (LiteGraph._debug_gate && !LiteGraph._dispatch_depth) LiteGraph._debug_gate.settle();
         }
         return count;
     }
@@ -1212,6 +1214,7 @@ export class LGraph {
                 this.last_update_time = now;
             }
             resetExecutionState();
+            if (LiteGraph._debug_gate && !LiteGraph._dispatch_depth) LiteGraph._debug_gate.settle();
         }
     }
 

@@ -1235,7 +1235,8 @@ export class PanelBuilder {
             for (const section of root.content.querySelectorAll("details.lg-section")) {
                 const rows = [...section.body.querySelectorAll(":scope > .lg-row, :scope > .lg-subsection > .lg-row")];
                 const shown = rows.filter((row) => !row.hidden).length;
-                section.count_element.textContent = rows.length ? (filtering ? `${shown}/${rows.length}` : String(rows.length)) : "";
+                const counted = rows.filter((row) => !row.dataset.partOf); // rows that belong to another row are not things of their own
+                section.count_element.textContent = counted.length ? (filtering ? `${counted.filter((row) => !row.hidden).length}/${counted.length}` : String(counted.length)) : "";
                 section.hidden = filtering && shown === 0;
                 // a search opens the sections it found something in, and closes them again afterwards
                 if (filtering && shown && !section.open) { section.dataset.autoOpened = "1"; section.open = true; }

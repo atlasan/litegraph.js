@@ -1853,6 +1853,41 @@
       }
     },
     {
+      "id": "stop-and-look",
+      "file": "features/stop-and-look.json",
+      "title": "Stop at a node and look",
+      "description": "An average that starts as Infinity: set a breakpoint, see what the node was given, go on step by step, and stop only when the value is wrong.",
+      "category": "editor-lessons",
+      "profile": "dataflow",
+      "flow": "mixed",
+      "tags": [
+        "debugger",
+        "breakpoints",
+        "watch",
+        "step"
+      ],
+      "packs": [
+        "basic",
+        "math",
+        "events"
+      ],
+      "level": "basic",
+      "guide": {
+        "steps": [
+          "Select “Average sale” and press F9: a red dot marks the breakpoint. Press Play.",
+          "The graph stops and the Trace panel shows the values of that moment: A is 120, B is 0, so the result is Infinity. ◀ and ▶ walk through what ran.",
+          "Press ⇆ in the panel to reach the buttons and click “Add a sale” twice while it is stopped. The clicks wait, each as two runs: the button itself, then its event. Step runs the next one, Continue runs them all.",
+          "Press Edit at the breakpoint and choose Only if input B, Compare is below, With 1. Press Continue: now it stops only when the count is wrong. Press “Start over” to see it.",
+          "Right-click the output of “Average sale” → Watch values keeps its last values in the panel. F9 on the node removes the breakpoint."
+        ],
+        "expected": "The average is Infinity until the first sale, then 120, 60, 40. With the condition set, the graph runs freely once there is a sale.",
+        "extensions": [
+          "litegraph.flow_debugger",
+          "litegraph.execution_trace"
+        ]
+      }
+    },
+    {
       "id": "objects-json-historical",
       "file": "basics/objects_json.json",
       "title": "Objects and JSON",
